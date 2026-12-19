@@ -10,25 +10,57 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Prepare web files
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+
       - name: Install dependencies
         run: npm install
-      - name: Create Android project
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Make app icons
+        continue-on-error: true
         run: |
-          npx cap add android
-          bash scripts/icons.sh
-          npx cap sync android
+          npm install --no-save sharp
+          cat > make-icons.js <<'EOF'
+          const sharp = require('sharp');
+          const fs = require('fs');
+          const sizes = { mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 };
+          (async () => {
+            for (const [d, s] of Object.entries(sizes)) {
+              const dir = 'android/app/src/main/res/mipmap-' + d;
+              fs.mkdirSync(dir, { recursive: true });
+              for (const n of ['ic_launcher.png', 'ic_launcher_round.png']) {
+                await sharp('logo.svg').resize(s, s).png().toFile(dir + '/' + n);
+              }
+            }
+            fs.rmSync('android/app/src/main/res/mipmap-anydpi-v26', { recursive: true, force: true });
+          })();
+          EOF
+          node make-icons.js
+
+      - name: Sync project
+        run: npx cap sync android
+
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
